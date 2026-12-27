@@ -1,0 +1,35 @@
+name: Demo CD
+on:
+  push:
+    branches: [master]
+  workflow_dispatch:
+
+jobs:
+  security-gate:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm install --global @aikidosec/ci-api-client
+      - run: >
+          aikido-api-client scan-release ${{ github.repository_id }} ${{ github.sha }}
+          --apikey ${{ secrets.AIKIDO_CLIENT_API_KEY }}
+          --fail-on-sast-scan --fail-on-secrets-scan
+          --minimum-severity-level HIGH
+
+  deploy:
+    needs: security-gate
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: docker build -t juice-shop:demo .
+      - run: docker run -d --name app -p 3000:3000 juice-shop:demo
+      - name: Smoke test
+        run: |
+          for i in $(seq 1 30); do
+            curl -fsS http://localhost:3000 >/dev/null && echo "Deployed OK" && exit 0
+            sleep 2
+          done
+          docker logs app
+          exit 1
